@@ -167,7 +167,12 @@ Authorization: Bearer <token>`,
 async function runSeed() {
   await connectDatabase();
 
-  const adminPass = await hashPassword('Admin@123');
+  // For anything public, set ADMIN_PASSWORD so the well-known default below is never used.
+  const adminPassword = process.env.ADMIN_PASSWORD || 'Admin@123';
+  if (!process.env.ADMIN_PASSWORD && !/127\.0\.0\.1|localhost/.test(process.env.MONGODB_URI || 'localhost')) {
+    console.warn('[EduMind Seed] WARNING: seeding a remote database with the default admin password. Set ADMIN_PASSWORD.');
+  }
+  const adminPass = await hashPassword(adminPassword);
   await UserModel.findOneAndUpdate(
     { email: 'admin@edumind.ai' },
     {
@@ -263,7 +268,11 @@ async function runSeed() {
     }
   }
 
-  console.log('[EduMind Seed] Seed completed successfully. Admin login: admin@edumind.ai / Admin@123');
+  console.log(
+    process.env.ADMIN_PASSWORD
+      ? '[EduMind Seed] Seed completed successfully. Admin login: admin@edumind.ai (password from ADMIN_PASSWORD)'
+      : '[EduMind Seed] Seed completed successfully. Admin login: admin@edumind.ai / Admin@123'
+  );
   await mongoose.disconnect();
 }
 

@@ -24,7 +24,12 @@ export async function sendPasswordResetEmail(to: string, fullName: string, reset
   const smtp = getTransporter();
 
   if (!smtp) {
-    // No mail server configured: surface the link in the server log so the flow is usable in development.
+    if (env.isProduction) {
+      // Never write a live reset link into production logs: anyone with log access could take over the account.
+      console.warn('[EduMind Mail] SMTP is not configured — password reset email NOT sent. Set SMTP_* to enable it.');
+      return;
+    }
+    // Development: surface the link in the server log so the flow is usable without a mail server.
     console.log(
       [
         '',

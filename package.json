@@ -3,6 +3,9 @@
   "private": true,
   "version": "1.0.0",
   "description": "EduMind AI - Adaptive Learning Intelligence Platform",
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "install:all": "npm --prefix client install && npm --prefix server install",
     "dev:server": "npm --prefix server run dev",

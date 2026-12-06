@@ -22,7 +22,13 @@ export const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   openaiApiKey: process.env.OPENAI_API_KEY || '',
-  clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
+  // Public URL of the web app (used for CORS and password-reset links). On Vercel it defaults to the
+  // project's production domain, so it only needs setting for a custom domain.
+  clientOrigin:
+    process.env.CLIENT_ORIGIN ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : 'http://localhost:5173'),
 
   // Password reset
   passwordResetTtlMinutes: Number(process.env.PASSWORD_RESET_TTL_MINUTES || 30),

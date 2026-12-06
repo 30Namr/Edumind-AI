@@ -9,6 +9,10 @@ import { errorHandler } from './middleware/error.middleware';
 
 const app = express();
 
+// Behind a reverse proxy (Vercel, nginx, ...) the real visitor IP arrives in X-Forwarded-For.
+// Without this, every visitor would share the proxy's IP and one rate-limit bucket.
+app.set('trust proxy', 1);
+
 app.use(helmet());
 app.use(
   cors({
