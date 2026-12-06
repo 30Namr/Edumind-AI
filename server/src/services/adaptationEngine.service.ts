@@ -1,19 +1,58 @@
-import mongoose from 'mongoose';
+import { query } from '../db';
 import { ADAPTATION_CONFIG } from '../config/adaptation.config';
-import {
-  TopicModel,
-  UserTopicMasteryModel,
-  SubjectModel,
-  CourseModel,
-} from '../models';
-import { addDays, daysBetween } from '../utils/dateHelpers';
+
+const DAY_MS = 86_400_000;
+const daysBetween = (from: Date, to: Date) => Math.max(0, Math.floor((to.getTime() - from.getTime()) / DAY_MS));
+const addDays = (date: Date, days: number) => new Date(date.getTime() + days * DAY_MS);
+
+export type MasteryStatus = 'Not Started' | 'Learning' | 'Needs Practice' | 'Mastered';
+export type ForgettingRisk = 'Low' | 'Medium' | 'High';
+export type Difficulty = 'Beginner' | 'Intermediate' | 'Advanced';
+
+/** One lesson as the learner sees it on the knowledge map (the frontend calls this a "topic"). */
+export interface KnowledgeNode {
+  id: string;
+  courseId: string;
+  subjectId: string; // same as courseId (kept for the frontend)
+  subjectTitle: string;
+  courseTitle: string;
+  moduleTitle: string;
+  title: string;
+  order: number;
+  prerequisites: string[];
+  isUnlocked: boolean;
+  masteryScore: number;
+  status: MasteryStatus;
+  retentionScore: number;
+  forgettingRisk: ForgettingRisk;
+  lastStudiedAt?: string;
+  nextRevisionAt?: string;
+  weakConcepts: string[];
+  recommendedAction: string;
+}
+
+interface LessonProgressJoin {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  title: string;
+  lessonOrder: number;
+  prerequisiteIds: string[];
+  hasProgress: boolean;
+  masteryScore: number;
+  completed: boolean;
+  attemptsCount: number;
+  revisionCount: number;
+  lastStudiedAt: Date | null;
+  nextRevisionAt: Date | null;
+  weakConcepts: string[];
+}
 
 export const adaptationEngineService = {
-  computeRetentionEstimate(params: {
-    masteryScore: number;
-    lastStudiedAt?: Date;
-    revisionCount: number;
-  }): { retentionScore: number; forgettingRisk: 'Low' | 'Medium' | 'High' } {
+  computeRetentionEstimate(params: { masteryScore: number; lastStudiedAt?: Date | null; revisionCount: number }): {
+    retentionScore: number;
+    forgettingRisk: ForgettingRisk;
+  } {
     if (!params.lastStudiedAt && params.masteryScore === 0) {
       return { retentionScore: 100, forgettingRisk: 'Low' };
     }
@@ -23,116 +62,107 @@ export const adaptationEngineService = {
     const base = Math.max(25, params.masteryScore || 65);
     const retentionScore = Math.max(10, Math.min(100, base - decay));
 
-    let forgettingRisk: 'Low' | 'Medium' | 'High' = 'Low';
-    if (retentionScore < ADAPTATION_CONFIG.retentionRiskThresholds.highRiskBelow) {
-      forgettingRisk = 'High';
-    } else if (retentionScore < ADAPTATION_CONFIG.retentionRiskThresholds.mediumRiskBelow) {
-      forgettingRisk = 'Medium';
-    }
+    let forgettingRisk: ForgettingRisk = 'Low';
+    if (retentionScore < ADAPTATION_CONFIG.retentionRiskThresholds.highRiskBelow) forgettingRisk = 'High';
+    else if (retentionScore < ADAPTATION_CONFIG.retentionRiskThresholds.mediumRiskBelow) forgettingRisk = 'Medium';
     return { retentionScore, forgettingRisk };
   },
 
   computeNextRevisionDate(masteryScore: number): { date: Date; intervalLabel: string } {
     const now = new Date();
-    if (masteryScore < ADAPTATION_CONFIG.masteryThresholds.relearnBelow) {
-      return {
-        date: addDays(now, ADAPTATION_CONFIG.spacedIntervalsDays.weak),
-        intervalLabel: 'Same-day reinforcement',
-      };
+    const { masteryThresholds, spacedIntervalsDays } = ADAPTATION_CONFIG;
+    if (masteryScore < masteryThresholds.relearnBelow) {
+      return { date: addDays(now, spacedIntervalsDays.weak), intervalLabel: 'Same-day reinforcement' };
     }
-    if (masteryScore < ADAPTATION_CONFIG.masteryThresholds.practiceBelow) {
-      return {
-        date: addDays(now, ADAPTATION_CONFIG.spacedIntervalsDays.improving),
-        intervalLabel: '1-day spaced interval',
-      };
+    if (masteryScore < masteryThresholds.practiceBelow) {
+      return { date: addDays(now, spacedIntervalsDays.improving), intervalLabel: '1-day spaced interval' };
     }
-    if (masteryScore < ADAPTATION_CONFIG.masteryThresholds.masteredMin) {
-      return {
-        date: addDays(now, ADAPTATION_CONFIG.spacedIntervalsDays.strong),
-        intervalLabel: '4-day consolidation interval',
-      };
+    if (masteryScore < masteryThresholds.masteredMin) {
+      return { date: addDays(now, spacedIntervalsDays.strong), intervalLabel: '4-day consolidation interval' };
     }
-    return {
-      date: addDays(now, ADAPTATION_CONFIG.spacedIntervalsDays.mastered),
-      intervalLabel: '14-day mastery review',
-    };
+    return { date: addDays(now, spacedIntervalsDays.mastered), intervalLabel: '14-day mastery review' };
   },
 
-  getRecommendedDifficulty(masteryScore: number): 'Beginner' | 'Intermediate' | 'Advanced' {
+  getRecommendedDifficulty(masteryScore: number): Difficulty {
     if (masteryScore >= 75) return 'Advanced';
     if (masteryScore >= 45) return 'Intermediate';
     return 'Beginner';
   },
 
-  async buildKnowledgeMap(userId: string, subjectId?: string) {
-    const topicFilter = subjectId ? { subjectId: new mongoose.Types.ObjectId(subjectId) } : {};
-    const [topics, masteries, subjects, courses] = await Promise.all([
-      TopicModel.find(topicFilter).sort({ order: 1 }).lean(),
-      UserTopicMasteryModel.find({ userId }).lean(),
-      SubjectModel.find().lean(),
-      CourseModel.find().lean(),
-    ]);
+  /** Every lesson with this learner's mastery, lock state and a recommended next action. */
+  async buildKnowledgeMap(userId: string, courseId?: string): Promise<KnowledgeNode[]> {
+    const { rows } = await query<LessonProgressJoin>(
+      `select l.id, l.course_id, c.title as course_title, l.title, l.lesson_order,
+              coalesce((select array_agg(p.prerequisite_id) from lesson_prerequisites p where p.lesson_id = l.id), '{}') as prerequisite_ids,
+              (lp.id is not null) as has_progress,
+              coalesce(lp.mastery_score, 0) as mastery_score, coalesce(lp.completed, false) as completed,
+              coalesce(lp.attempts_count, 0) as attempts_count, coalesce(lp.revision_count, 0) as revision_count,
+              lp.last_studied_at, lp.next_revision_at, coalesce(lp.weak_concepts, '{}') as weak_concepts
+         from lessons l
+         join courses c on c.id = l.course_id
+         left join lesson_progress lp on lp.lesson_id = l.id and lp.user_id = $1
+        order by c.sort_order, c.created_at, c.title, l.lesson_order`,
+      [userId]
+    );
 
-    const masteryMap = new Map(masteries.map((m) => [String(m.topicId), m]));
-    const subjectMap = new Map(subjects.map((s) => [String(s._id), s.title]));
-    const courseMap = new Map(courses.map((c) => [String(c._id), c.title]));
+    const masteryById = new Map(rows.map((r) => [r.id, r.masteryScore]));
+    const nodes = rows.map((r): KnowledgeNode => {
+      const isUnlocked = r.prerequisiteIds.every((pid) => (masteryById.get(pid) ?? 0) >= 60);
 
-    return topics.map((t) => {
-      const m = masteryMap.get(String(t._id));
-      const masteryScore = m?.masteryScore ?? 0;
-      const prereqs = t.prerequisites || [];
-      const isUnlocked =
-        prereqs.length === 0 ||
-        prereqs.every((pid) => (masteryMap.get(String(pid))?.masteryScore ?? 0) >= 60);
-
-      let status: 'Not Started' | 'Learning' | 'Needs Practice' | 'Mastered' = 'Not Started';
-      if (m && (m.attemptsCount > 0 || m.lessonsCompletedIds.length > 0 || masteryScore > 0)) {
-        if (masteryScore >= ADAPTATION_CONFIG.masteryThresholds.masteredMin) status = 'Mastered';
-        else if (masteryScore >= 55) status = 'Learning';
+      let status: MasteryStatus = 'Not Started';
+      if (r.hasProgress && (r.attemptsCount > 0 || r.completed || r.masteryScore > 0)) {
+        if (r.masteryScore >= ADAPTATION_CONFIG.masteryThresholds.masteredMin) status = 'Mastered';
+        else if (r.masteryScore >= 55) status = 'Learning';
         else status = 'Needs Practice';
       }
 
       const { retentionScore, forgettingRisk } = this.computeRetentionEstimate({
-        masteryScore,
-        lastStudiedAt: m?.lastStudiedAt,
-        revisionCount: m?.revisionCount ?? 0,
+        masteryScore: r.masteryScore,
+        lastStudiedAt: r.lastStudiedAt,
+        revisionCount: r.revisionCount,
       });
 
       let recommendedAction = 'Start the introductory lesson and complete the baseline check.';
       if (!isUnlocked) {
-        recommendedAction = 'Complete prerequisite topics first to unlock this module.';
-      } else if (masteryScore < ADAPTATION_CONFIG.masteryThresholds.relearnBelow && status !== 'Not Started') {
+        recommendedAction = 'Complete prerequisite lessons first to unlock this one.';
+      } else if (r.masteryScore < ADAPTATION_CONFIG.masteryThresholds.relearnBelow && status !== 'Not Started') {
         recommendedAction = 'Re-read the simplified lesson notes and practice Beginner questions.';
-      } else if (masteryScore < ADAPTATION_CONFIG.masteryThresholds.practiceBelow && status !== 'Not Started') {
+      } else if (r.masteryScore < ADAPTATION_CONFIG.masteryThresholds.practiceBelow && status !== 'Not Started') {
         recommendedAction = 'Take a 6-question targeted practice quiz to close concept gaps.';
-      } else if (masteryScore >= ADAPTATION_CONFIG.masteryThresholds.masteredMin) {
-        recommendedAction = 'Attempt Advanced scenario challenges or proceed to the next topic.';
+      } else if (r.masteryScore >= ADAPTATION_CONFIG.masteryThresholds.masteredMin) {
+        recommendedAction = 'Attempt Advanced scenario challenges or proceed to the next lesson.';
       }
 
       return {
-        id: String(t._id),
-        subjectId: String(t.subjectId),
-        subjectTitle: subjectMap.get(String(t.subjectId)) || 'Subject',
-        courseTitle: courseMap.get(String(t.courseId)) || 'Core Course',
-        moduleTitle: 'Module',
-        title: t.title,
-        order: t.order,
-        prerequisites: prereqs.map(String),
+        id: r.id,
+        courseId: r.courseId,
+        subjectId: r.courseId,
+        subjectTitle: r.courseTitle,
+        courseTitle: r.courseTitle,
+        moduleTitle: 'Core Concepts & Practice',
+        title: r.title,
+        order: r.lessonOrder,
+        prerequisites: r.prerequisiteIds,
         isUnlocked,
-        masteryScore,
+        masteryScore: r.masteryScore,
         status,
         retentionScore,
         forgettingRisk,
-        lastStudiedAt: m?.lastStudiedAt?.toISOString(),
-        nextRevisionAt: m?.nextRevisionAt?.toISOString(),
-        weakConcepts: m?.weakConcepts || [],
+        lastStudiedAt: r.lastStudiedAt?.toISOString(),
+        nextRevisionAt: r.nextRevisionAt?.toISOString(),
+        weakConcepts: r.weakConcepts,
         recommendedAction,
       };
     });
+
+    return courseId ? nodes.filter((n) => n.courseId === courseId) : nodes;
   },
 
-  async recommendNextBestStep(userId: string) {
-    const nodes = await this.buildKnowledgeMap(userId);
+  /** `enrolledCourseIds`: when given (and not empty), only lessons from those courses are recommended. */
+  async recommendNextBestStep(userId: string, existing?: KnowledgeNode[], enrolledCourseIds?: Set<string>) {
+    const everything = existing ?? (await this.buildKnowledgeMap(userId));
+    const mine = enrolledCourseIds && enrolledCourseIds.size > 0 ? everything.filter((n) => enrolledCourseIds.has(n.courseId)) : [];
+    const nodes = mine.length > 0 ? mine : everything;
     if (nodes.length === 0) {
       return {
         topicId: '',
@@ -140,8 +170,8 @@ export const adaptationEngineService = {
         subjectTitle: 'Curriculum',
         message: 'Explore your Learning Workspace to start your first lesson.',
         recommendedMinutes: 15,
-        difficulty: 'Beginner' as const,
-        reason: 'No topics seeded yet',
+        difficulty: 'Beginner' as Difficulty,
+        reason: 'No lessons available yet',
       };
     }
 
@@ -161,9 +191,7 @@ export const adaptationEngineService = {
     const weakNode = nodes.find((n) => n.isUnlocked && n.status === 'Needs Practice');
     const strongNode = nodes.find((n) => n.masteryScore >= 75);
     if (weakNode) {
-      const prefix = strongNode
-        ? `Your ${strongNode.title} knowledge is strong (${strongNode.masteryScore}%), but `
-        : '';
+      const prefix = strongNode ? `Your ${strongNode.title} knowledge is strong (${strongNode.masteryScore}%), but ` : '';
       return {
         topicId: weakNode.id,
         topicTitle: weakNode.title,
@@ -175,18 +203,17 @@ export const adaptationEngineService = {
       };
     }
 
-    const nextUnlocked =
+    const next =
       nodes.find((n) => n.isUnlocked && n.status === 'Learning') ||
       nodes.find((n) => n.isUnlocked && n.status === 'Not Started') ||
       nodes[0];
-
     return {
-      topicId: nextUnlocked.id,
-      topicTitle: nextUnlocked.title,
-      subjectTitle: nextUnlocked.subjectTitle,
-      message: `Continue your momentum with ${nextUnlocked.title} in ${nextUnlocked.subjectTitle} (${nextUnlocked.masteryScore}% mastery).`,
+      topicId: next.id,
+      topicTitle: next.title,
+      subjectTitle: next.subjectTitle,
+      message: `Continue your momentum with ${next.title} in ${next.subjectTitle} (${next.masteryScore}% mastery).`,
       recommendedMinutes: 20,
-      difficulty: this.getRecommendedDifficulty(nextUnlocked.masteryScore),
+      difficulty: this.getRecommendedDifficulty(next.masteryScore),
       reason: 'Sequential curriculum progression',
     };
   },

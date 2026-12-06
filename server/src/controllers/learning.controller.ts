@@ -1,191 +1,174 @@
 import type { Response } from 'express';
-import {
-  SubjectModel,
-  CourseModel,
-  ModuleModel,
-  TopicModel,
-  LessonModel,
-  UserTopicMasteryModel,
-  StudySessionModel,
-  RevisionScheduleModel,
-  UserModel,
-  AchievementModel,
-} from '../models';
+import { isUuid, query } from '../db';
+import type { AuthenticatedRequest } from '../middleware/auth.middleware';
+import { courseModel, type CourseRow, type LessonRow } from '../models/course.model';
+import { enrollmentModel } from '../models/enrollment.model';
+import { adaptationEngineService } from '../services/adaptationEngine.service';
+import { lessonService } from '../services/lesson.service';
 import { ApiError } from '../utils/ApiError';
 import { asyncHandler } from '../utils/asyncHandler';
-import { adaptationEngineService } from '../services/adaptationEngine.service';
-import type { AuthenticatedRequest } from '../middleware/auth.middleware';
 
-export const getSubjects = asyncHandler(async (_req, res: Response) => {
-  const subjects = await SubjectModel.find().sort({ createdAt: 1 }).lean();
-  const payload = await Promise.all(
-    subjects.map(async (s) => {
-      const [courseCount, topicCount] = await Promise.all([
-        CourseModel.countDocuments({ subjectId: s._id }),
-        TopicModel.countDocuments({ subjectId: s._id }),
-      ]);
-      return {
-        id: String(s._id),
-        title: s.title,
-        slug: s.slug,
-        description: s.description,
-        icon: s.icon,
-        courseCount,
-        topicCount,
-      };
-    })
-  );
-  res.json({ success: true, data: payload });
+/** A course as the frontend's "subject" card: counts plus this learner's enrollment and progress. */
+function formatCourse(c: CourseRow, extras: { lessonCount: number; enrolled?: boolean; status?: string; completedLessons?: number; progressPercentage?: number }) {
+  return {
+    id: c.id,
+    title: c.title,
+    slug: c.slug,
+    description: c.description,
+    icon: c.icon,
+    category: c.category,
+    difficultyLevel: c.difficultyLevel,
+    courseCount: 1,
+    topicCount: extras.lessonCount,
+    lessonCount: extras.lessonCount,
+    enrolled: extras.enrolled ?? false,
+    enrollmentStatus: extras.status ?? null,
+    completedLessons: extras.completedLessons ?? 0,
+    progressPercentage: extras.progressPercentage ?? 0,
+  };
+}
+
+/** Flattens the stored lesson JSON into the shape the lesson viewer uses. */
+function formatLesson(l: LessonRow, completed: boolean) {
+  const c = l.content ?? {};
+  return {
+    id: l.id,
+    topicId: l.id,
+    courseId: l.courseId,
+    title: c.heading ?? l.title,
+    durationMinutes: l.durationMinutes,
+    introduction: c.introduction ?? '',
+    objectives: c.objectives ?? [],
+    simpleExplanation: c.simpleExplanation ?? '',
+    detailedExplanation: c.detailedExplanation ?? '',
+    realWorldExample: c.realWorldExample ?? '',
+    codeExample: c.codeExample,
+    importantPoints: c.importantPoints ?? [],
+    summary: c.summary ?? '',
+    completed,
+    practiceQuestions: c.practiceQuestions ?? [],
+  };
+}
+
+async function loadLesson(id: string) {
+  const lesson = isUuid(id) ? await courseModel.findLesson(id) : undefined;
+  if (!lesson) throw new ApiError(404, 'Lesson not found.');
+  return lesson;
+}
+
+export const getSubjects = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const [courses, enrollments] = await Promise.all([courseModel.listWithCounts(), enrollmentModel.listForUser(req.user!.userId)]);
+  const byCourse = new Map(enrollments.map((e) => [e.courseId, e]));
+  res.json({
+    success: true,
+    data: courses.map((c) => {
+      const e = byCourse.get(c.id);
+      return formatCourse(c, {
+        lessonCount: c.lessonCount,
+        enrolled: Boolean(e),
+        status: e?.status,
+        completedLessons: e?.completedLessons,
+        progressPercentage: e?.progressPercentage,
+      });
+    }),
+  });
 });
 
 export const getSubjectById = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-  const subject = await SubjectModel.findById(req.params.id).lean();
-  if (!subject) throw new ApiError(404, 'Subject not found.');
+  const course = isUuid(req.params.id) ? await courseModel.findById(req.params.id) : undefined;
+  if (!course) throw new ApiError(404, 'Course not found.');
 
-  const [courses, modules, mappedNodes] = await Promise.all([
-    CourseModel.find({ subjectId: subject._id }).sort({ order: 1 }).lean(),
-    ModuleModel.find({ subjectId: subject._id }).sort({ order: 1 }).lean(),
-    adaptationEngineService.buildKnowledgeMap(req.user!.userId, String(subject._id)),
+  const [nodes, enrollments] = await Promise.all([
+    adaptationEngineService.buildKnowledgeMap(req.user!.userId, course.id),
+    enrollmentModel.listForUser(req.user!.userId),
   ]);
-
-  const structuredCourses = courses.map((c) => ({
-    id: String(c._id),
-    title: c.title,
-    modules: modules
-      .filter((m) => String(m.courseId) === String(c._id))
-      .map((m) => ({
-        id: String(m._id),
-        title: m.title,
-        topics: mappedNodes.filter((n) => {
-          return true;
-        }),
-      })),
-  }));
+  const e = enrollments.find((x) => x.courseId === course.id);
 
   res.json({
     success: true,
     data: {
-      subject: {
-        id: String(subject._id),
-        title: subject.title,
-        slug: subject.slug,
-        description: subject.description,
-        icon: subject.icon,
-        courseCount: courses.length,
-        topicCount: mappedNodes.length,
-      },
-      courses: structuredCourses,
+      subject: formatCourse(course, {
+        lessonCount: nodes.length,
+        enrolled: Boolean(e),
+        status: e?.status,
+        completedLessons: e?.completedLessons,
+        progressPercentage: e?.progressPercentage,
+      }),
+      // The frontend still expects courses -> modules -> topics; a course is now a single group.
+      courses: [
+        {
+          id: course.id,
+          title: course.title,
+          modules: [{ id: `${course.id}-lessons`, title: 'Core Concepts & Practice', topics: nodes }],
+        },
+      ],
     },
   });
 });
 
 export const getTopics = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-  const subjectId = req.query.subjectId as string | undefined;
-  const search = (req.query.search as string | undefined)?.toLowerCase();
+  const subjectId = typeof req.query.subjectId === 'string' && isUuid(req.query.subjectId) ? req.query.subjectId : undefined;
+  const search = typeof req.query.search === 'string' ? req.query.search.toLowerCase() : undefined;
+
   let nodes = await adaptationEngineService.buildKnowledgeMap(req.user!.userId, subjectId);
-  if (search) {
-    nodes = nodes.filter((n) => n.title.toLowerCase().includes(search));
-  }
+  if (search) nodes = nodes.filter((n) => n.title.toLowerCase().includes(search));
   res.json({ success: true, data: nodes });
 });
 
 export const getTopicById = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-  const topic = await TopicModel.findById(req.params.id).lean();
-  if (!topic) throw new ApiError(404, 'Topic not found.');
-
-  const [lessons, masteryDoc, nodes] = await Promise.all([
-    LessonModel.find({ topicId: topic._id }).lean(),
-    UserTopicMasteryModel.findOne({ userId: req.user!.userId, topicId: topic._id }).lean(),
-    adaptationEngineService.buildKnowledgeMap(req.user!.userId, String(topic.subjectId)),
+  const lesson = await loadLesson(String(req.params.id));
+  const [nodes, progress, history] = await Promise.all([
+    adaptationEngineService.buildKnowledgeMap(req.user!.userId, lesson.courseId),
+    query<{ completed: boolean }>('select completed from lesson_progress where user_id = $1 and lesson_id = $2', [req.user!.userId, lesson.id]),
+    query<{ id: string; score: number; accuracy: number; createdAt: Date }>(
+      `select id, correct_answers as score, score as accuracy, completed_at as created_at
+         from quiz_results where user_id = $1 and lesson_id = $2 order by completed_at desc limit 10`,
+      [req.user!.userId, lesson.id]
+    ),
   ]);
-
-  const completedSet = new Set((masteryDoc?.lessonsCompletedIds || []).map(String));
-  const node = nodes.find((n) => n.id === String(topic._id));
 
   res.json({
     success: true,
     data: {
-      topic: node,
-      lessons: lessons.map((l) => ({
-        id: String(l._id),
-        topicId: String(l.topicId),
-        title: l.title,
-        durationMinutes: l.durationMinutes,
-        introduction: l.introduction,
-        objectives: l.objectives,
-        simpleExplanation: l.simpleExplanation,
-        detailedExplanation: l.detailedExplanation,
-        realWorldExample: l.realWorldExample,
-        codeExample: l.codeExample,
-        importantPoints: l.importantPoints,
-        summary: l.summary,
-        completed: completedSet.has(String(l._id)),
-        practiceQuestions: l.practiceQuestions || [],
-      })),
-      quizHistory: [],
+      topic: nodes.find((n) => n.id === lesson.id),
+      lessons: [formatLesson(lesson, progress.rows[0]?.completed ?? false)],
+      quizHistory: history.rows.map((h) => ({ ...h, createdAt: h.createdAt.toISOString() })),
     },
   });
 });
 
+export const getLessonById = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const lesson = await loadLesson(String(req.params.id));
+  const progress = await query<{ completed: boolean }>('select completed from lesson_progress where user_id = $1 and lesson_id = $2', [
+    req.user!.userId,
+    lesson.id,
+  ]);
+  res.json({ success: true, data: formatLesson(lesson, progress.rows[0]?.completed ?? false) });
+});
+
 export const completeLesson = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-  const lesson = await LessonModel.findById(req.params.id);
-  if (!lesson) throw new ApiError(404, 'Lesson not found.');
+  await loadLesson(String(req.params.id));
+  const result = await lessonService.complete(req.user!.userId, String(req.params.id), req.body?.timeSpentMinutes);
+  res.json({ success: true, data: result });
+});
 
-  const topic = await TopicModel.findById(lesson.topicId);
-  if (!topic) throw new ApiError(404, 'Parent topic not found.');
+// ---- enrollments -----------------------------------------------------------------------------
 
-  const userId = req.user!.userId;
-  const minutes = Math.max(5, Number(req.body.timeSpentMinutes || lesson.durationMinutes || 15));
+export const enrollInCourse = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const course = isUuid(req.params.id) ? await courseModel.findById(req.params.id) : undefined;
+  if (!course) throw new ApiError(404, 'Course not found.');
+  await enrollmentModel.enroll(req.user!.userId, course.id);
+  const enrollment = (await enrollmentModel.listForUser(req.user!.userId)).find((e) => e.courseId === course.id);
+  res.status(201).json({ success: true, data: enrollment });
+});
 
-  const mastery = await UserTopicMasteryModel.findOneAndUpdate(
-    { userId, topicId: topic._id },
-    {
-      $setOnInsert: { subjectId: topic.subjectId },
-      $addToSet: { lessonsCompletedIds: lesson._id },
-      $set: { lastStudiedAt: new Date() },
-    },
-    { upsert: true, new: true }
-  );
+export const leaveCourse = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  if (!isUuid(req.params.id) || !(await enrollmentModel.drop(req.user!.userId, String(req.params.id)))) {
+    throw new ApiError(404, 'You are not enrolled in that course.');
+  }
+  res.json({ success: true, data: { dropped: true } });
+});
 
-  mastery.masteryScore = Math.min(100, Math.max(mastery.masteryScore, 45) + 15);
-  const nextRev = adaptationEngineService.computeNextRevisionDate(mastery.masteryScore);
-  mastery.nextRevisionAt = nextRev.date;
-  await mastery.save();
-
-  await RevisionScheduleModel.findOneAndUpdate(
-    { userId, topicId: topic._id, completed: false },
-    {
-      subjectId: topic.subjectId,
-      scheduledFor: nextRev.date,
-      intervalLabel: nextRev.intervalLabel,
-    },
-    { upsert: true }
-  );
-
-  const dateKey = new Date().toISOString().slice(0, 10);
-  await StudySessionModel.create({
-    userId,
-    topicId: topic._id,
-    activityType: 'lesson',
-    durationMinutes: minutes,
-    dateKey,
-  });
-
-  await UserModel.findByIdAndUpdate(userId, { $inc: { totalStudyMinutes: minutes } });
-
-  await AchievementModel.findOneAndUpdate(
-    { userId, code: 'FIRST_LESSON' },
-    {
-      $setOnInsert: {
-        title: 'First Lesson Completed',
-        description: 'Completed your first structured lesson in EduMind AI.',
-      },
-    },
-    { upsert: true }
-  );
-
-  res.json({
-    success: true,
-    data: { completed: true, masteryScore: mastery.masteryScore },
-  });
+export const getMyEnrollments = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  res.json({ success: true, data: await enrollmentModel.listForUser(req.user!.userId) });
 });

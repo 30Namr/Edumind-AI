@@ -3,7 +3,8 @@ import { env } from '../config/env';
 
 export interface JwtPayload {
   userId: string;
-  role: 'student' | 'admin';
+  /** token_version of the user when the token was issued; a newer version means "signed out". */
+  tv: number;
 }
 
 export function signToken(payload: JwtPayload): string {
@@ -13,5 +14,9 @@ export function signToken(payload: JwtPayload): string {
 }
 
 export function verifyToken(token: string): JwtPayload {
-  return jwt.verify(token, env.jwtSecret) as JwtPayload;
+  const decoded = jwt.verify(token, env.jwtSecret) as Partial<JwtPayload>;
+  if (typeof decoded.userId !== 'string' || typeof decoded.tv !== 'number') {
+    throw new Error('Malformed token');
+  }
+  return { userId: decoded.userId, tv: decoded.tv };
 }

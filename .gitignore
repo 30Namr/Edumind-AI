@@ -9,3 +9,6 @@ build/
 .vercel
 .env*
 !.env.example
+
+# local embedded PostgreSQL data (zero-install dev mode)
+.data/

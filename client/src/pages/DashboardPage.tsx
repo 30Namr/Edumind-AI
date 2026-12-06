@@ -8,6 +8,12 @@ import {
   Play,
   Sparkles,
   CalendarClock,
+  BookOpen,
+  ClipboardCheck,
+  GraduationCap,
+  History,
+  Lightbulb,
+  Target,
 } from 'lucide-react';
 import type { DashboardAnalytics } from '@/types';
 import { analyticsService } from '@/services/analytics.service';
@@ -172,6 +178,40 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         </div>
       </div>
 
+      {/* Learning statistics from enrollments, lessons and quiz results */}
+      {data.kpis.enrolledCourses !== undefined && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+          <StatCard
+            title="Enrolled Courses"
+            value={data.kpis.enrolledCourses}
+            subtitle={`${data.kpis.lessonsCompleted ?? 0} lessons completed`}
+            icon={GraduationCap}
+            accent="teal"
+          />
+          <StatCard
+            title="Completed Courses"
+            value={data.kpis.completedCourses ?? 0}
+            subtitle="Every lesson finished"
+            icon={BookOpen}
+            accent="emerald"
+          />
+          <StatCard
+            title="Average Quiz Score"
+            value={`${data.kpis.averageQuizScore ?? 0}%`}
+            subtitle={`${data.kpis.quizzesTaken ?? 0} quiz${data.kpis.quizzesTaken === 1 ? '' : 'zes'} taken`}
+            icon={Target}
+            accent="amber"
+          />
+          <StatCard
+            title="Lessons Completed"
+            value={data.kpis.lessonsCompleted ?? 0}
+            subtitle="Across all your courses"
+            icon={ClipboardCheck}
+            accent="navy"
+          />
+        </div>
+      )}
+
       {/* Weekly Learning Activity + Weak Topics & Revisions */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 saas-card p-5">
@@ -245,6 +285,94 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
               </ul>
             )}
           </div>
+        </div>
+      </div>
+      {/* My courses, recommended lessons and recent activity (all from the database) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
+        <div className="saas-card p-5">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-white mb-3 flex items-center gap-1.5">
+            <GraduationCap className="w-4 h-4 text-teal-600" />
+            My Courses
+          </h2>
+          {!data.courses || data.courses.length === 0 ? (
+            <p className="text-xs text-slate-500">
+              You are not enrolled in a course yet. Open the Learning Workspace to enroll.
+            </p>
+          ) : (
+            <ul className="space-y-3.5">
+              {data.courses.map((c) => (
+                <li key={c.courseId}>
+                  <div className="flex items-center justify-between text-xs mb-1">
+                    <span className="font-medium text-slate-800 dark:text-slate-200 truncate pr-2">{c.title}</span>
+                    <span className="text-slate-500 shrink-0">
+                      {c.completedLessons}/{c.totalLessons} • {c.progressPercentage}%
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-teal-600 rounded-full transition-all duration-300"
+                      style={{ width: `${c.progressPercentage}%` }}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="saas-card p-5">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-white mb-3 flex items-center gap-1.5">
+            <Lightbulb className="w-4 h-4 text-amber-500" />
+            Recommended Lessons
+          </h2>
+          {!data.recommendedLessons || data.recommendedLessons.length === 0 ? (
+            <p className="text-xs text-slate-500">New recommendations appear as you learn.</p>
+          ) : (
+            <ul className="space-y-2">
+              {data.recommendedLessons.map((l) => (
+                <li key={l.lessonId}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sessionStorage.setItem(
+                        'edumind:openLesson',
+                        JSON.stringify({ courseId: l.courseId, lessonId: l.lessonId })
+                      );
+                      onNavigate(ROUTES.workspace);
+                    }}
+                    className="w-full text-left text-xs p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors"
+                  >
+                    <span className="block font-medium text-slate-800 dark:text-slate-200 truncate">{l.title}</span>
+                    <span className="block text-slate-400 truncate">
+                      {l.courseTitle} • {l.masteryScore}% mastery
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="saas-card p-5">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-white mb-3 flex items-center gap-1.5">
+            <History className="w-4 h-4 text-teal-600" />
+            Recent Activity
+          </h2>
+          {!data.recentActivity || data.recentActivity.length === 0 ? (
+            <p className="text-xs text-slate-500">Your lessons, quizzes and AI questions will appear here.</p>
+          ) : (
+            <ul className="space-y-2">
+              {data.recentActivity.map((a, i) => (
+                <li
+                  key={`${a.at}-${i}`}
+                  className="flex items-start justify-between gap-2 text-xs py-1.5 border-b last:border-none border-slate-100 dark:border-slate-800"
+                >
+                  <span className="text-slate-700 dark:text-slate-300 line-clamp-2">{a.title}</span>
+                  <span className="text-slate-400 shrink-0">{formatShortDate(a.at)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
     </div>

@@ -1,296 +1,139 @@
-import mongoose from 'mongoose';
-import { connectDatabase } from '../config/db';
-import {
-  UserModel,
-  SubjectModel,
-  CourseModel,
-  ModuleModel,
-  TopicModel,
-  LessonModel,
-  QuestionModel,
-} from '../models';
+import { closeDatabase, getDatabase, queryOne, type Database } from '../db';
+import { runMigrations } from '../db/migrate';
 import { hashPassword } from '../utils/password';
+import { SEED_COURSES } from './seedData';
 
-const SEED_SUBJECTS = [
-  {
-    title: 'JavaScript',
-    slug: 'javascript',
-    description: 'Core language mechanics, closures, asynchronous execution, and modern ES6+ patterns.',
-    topics: [
-      {
-        title: 'Variables & Scope',
-        code: `const taxRate = 0.18;
-let cartTotal = 250;
-cartTotal += cartTotal * taxRate;
-console.log(cartTotal);`,
-        qPrompt: 'Which keyword creates a block-scoped variable that cannot be reassigned?',
-        options: ['var', 'let', 'const', 'static'],
-        correct: 'const',
-        explanation: 'const creates a block-scoped binding whose reference cannot be reassigned.',
-      },
-      {
-        title: 'Functions & Closures',
-        code: `function createCounter() {
-  let count = 0;
-  return () => ++count;
-}
-const next = createCounter();`,
-        qPrompt: 'What allows an inner function to remember variables from its outer lexical scope?',
-        options: ['Hoisting', 'Closure', 'Event Bubbling', 'Prototypal Shadowing'],
-        correct: 'Closure',
-        explanation: 'A closure bundles a function with references to its surrounding lexical environment.',
-      },
-      {
-        title: 'Arrays & Array Methods',
-        code: `const scores = [72, 88, 94];
-const highScores = scores.filter((s) => s >= 85);`,
-        qPrompt: 'Which method returns a new array containing only elements that pass a predicate test?',
-        options: ['map()', 'filter()', 'forEach()', 'reduce()'],
-        correct: 'filter()',
-        explanation: 'filter() creates a shallow copy containing elements for which the callback returns true.',
-      },
-      {
-        title: 'Objects & Destructuring',
-        code: `const learner = { name: 'Aarav', mastery: 86 };
-const { name, mastery } = learner;`,
-        qPrompt: 'How do you safely read a deeply nested property without throwing if an intermediate key is nullish?',
-        options: ['Optional chaining (?.)', 'Nullish coalescing (??)', 'Strict equality (===)', 'Spread (...)'],
-        correct: 'Optional chaining (?.)',
-        explanation: 'Optional chaining (?.) short-circuits and evaluates to undefined if a reference is null or undefined.',
-      },
-      {
-        title: 'Promises & Async/Await',
-        code: `async function loadProfile(id: string) {
-  const res = await fetch('/api/users/' + id);
-  return res.json();
-}`,
-        qPrompt: 'What does an async function always return in JavaScript?',
-        options: ['A synchronous value', 'A Promise', 'An EventEmitter', 'Undefined'],
-        correct: 'A Promise',
-        explanation: 'Every async function wraps its return value inside a resolved Promise.',
-      },
-    ],
-  },
-  {
-    title: 'React',
-    slug: 'react',
-    description: 'Component architecture, state management, hooks lifecycle, and rendering performance.',
-    topics: [
-      {
-        title: 'Components & Props',
-        code: `function Badge({ label }: { label: string }) {
-  return <span className="badge">{label}</span>;
-}`,
-        qPrompt: 'In React, how does data flow between parent and child components by default?',
-        options: ['Two-way binding', 'Unidirectional (top-down via props)', 'Bottom-up via DOM', 'Global mutation'],
-        correct: 'Unidirectional (top-down via props)',
-        explanation: 'React enforces one-way data flow from parent components down to children via props.',
-      },
-      {
-        title: 'useState & useEffect Hooks',
-        code: `const [count, setCount] = useState(0);
-useEffect(() => {
-  document.title = 'Count: ' + count;
-}, [count]);`,
-        qPrompt: 'When does a useEffect hook with an empty dependency array [] run?',
-        options: ['On every render', 'Only once after initial mount', 'Only on unmount', 'Never'],
-        correct: 'Only once after initial mount',
-        explanation: 'An empty dependency array tells React the effect does not depend on changing values, running once after mount.',
-      },
-    ],
-  },
-  {
-    title: 'Node.js',
-    slug: 'nodejs',
-    description: 'Event-driven backend runtime, Express REST APIs, middleware, and async I/O.',
-    topics: [
-      {
-        title: 'Event Loop & Non-Blocking I/O',
-        code: `import fs from 'node:fs/promises';
-const content = await fs.readFile('notes.txt', 'utf8');`,
-        qPrompt: 'Why can Node.js handle thousands of concurrent I/O requests on a single main thread?',
-        options: ['Multi-threaded DOM', 'Non-blocking event loop delegating I/O to OS/libuv', 'Synchronous locking', 'Browser sandbox'],
-        correct: 'Non-blocking event loop delegating I/O to OS/libuv',
-        explanation: 'libuv offloads I/O operations and schedules callbacks onto the event loop upon completion.',
-      },
-    ],
-  },
-  {
-    title: 'Python',
-    slug: 'python',
-    description: 'Clean syntax, data structures, comprehensions, and algorithmic problem solving.',
-    topics: [
-      {
-        title: 'Lists, Dictionaries & Comprehensions',
-        code: `squares = [x * x for x in range(6) if x % 2 == 0]`,
-        qPrompt: 'What is the average time complexity of looking up a key in a Python dict?',
-        options: ['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'],
-        correct: 'O(1)',
-        explanation: 'Python dictionaries are implemented as hash tables with average O(1) lookup time.',
-      },
-    ],
-  },
-  {
-    title: 'Database Management System',
-    slug: 'dbms',
-    description: 'Relational modeling, normalization, indexing, ACID transactions, and NoSQL schemas.',
-    topics: [
-      {
-        title: 'Normalization & Indexing',
-        code: `CREATE INDEX idx_attempts_user ON quiz_attempts(user_id, created_at DESC);`,
-        qPrompt: 'Which normal form eliminates transitive functional dependencies on non-prime attributes?',
-        options: ['1NF', '2NF', '3NF', '0NF'],
-        correct: '3NF',
-        explanation: 'Third Normal Form (3NF) requires 2NF plus no transitive dependencies of non-key attributes on candidate keys.',
-      },
-    ],
-  },
-  {
-    title: 'Computer Networks',
-    slug: 'computer-networks',
-    description: 'OSI/TCP-IP layers, HTTP/HTTPS, DNS resolution, routing, and transport reliability.',
-    topics: [
-      {
-        title: 'TCP vs UDP & HTTP Lifecycle',
-        code: `GET /api/analytics/dashboard HTTP/1.1
-Host: api.edumind.ai
-Authorization: Bearer <token>`,
-        qPrompt: 'Which transport protocol guarantees ordered, reliable delivery using acknowledgments and retransmissions?',
-        options: ['UDP', 'TCP', 'ICMP', 'ARP'],
-        correct: 'TCP',
-        explanation: 'TCP uses sequence numbers, ACKs, and flow/congestion control for reliable ordered byte streams.',
-      },
-    ],
-  },
-];
+/** Where each sample course sits in the catalogue. */
+const COURSE_META: Record<string, { category: string; difficultyLevel: 'Beginner' | 'Intermediate' | 'Advanced' }> = {
+  javascript: { category: 'Programming', difficultyLevel: 'Beginner' },
+  react: { category: 'Frontend Development', difficultyLevel: 'Intermediate' },
+  nodejs: { category: 'Backend Development', difficultyLevel: 'Intermediate' },
+  python: { category: 'Programming', difficultyLevel: 'Beginner' },
+  dbms: { category: 'Computer Science', difficultyLevel: 'Intermediate' },
+  'computer-networks': { category: 'Computer Science', difficultyLevel: 'Intermediate' },
+};
 
 /**
- * Writes the curriculum and the admin account. Every write is an upsert, so running it again is safe.
- * Expects an open database connection (used by the CLI below and by the first-run auto-seed).
+ * Loads the sample curriculum and the admin account. Every write is an upsert, so running it again is
+ * safe (it refreshes the content and resets the admin password to `adminPassword`).
  */
-export async function seedDatabase(adminPassword: string): Promise<void> {
-  const adminPass = await hashPassword(adminPassword);
-  await UserModel.findOneAndUpdate(
-    { email: 'admin@edumind.ai' },
-    {
-      fullName: 'EduMind Administrator',
-      email: 'admin@edumind.ai',
-      passwordHash: adminPass,
-      role: 'admin',
-      onboardingCompleted: true,
-    },
-    { upsert: true }
-  );
+export async function seedDatabase(adminPassword: string, db?: Database): Promise<void> {
+  const database = db ?? (await getDatabase());
+  const passwordHash = await hashPassword(adminPassword);
 
-  for (const subjData of SEED_SUBJECTS) {
-    const subject = await SubjectModel.findOneAndUpdate(
-      { slug: subjData.slug },
-      {
-        title: subjData.title,
-        slug: subjData.slug,
-        description: subjData.description,
-      },
-      { upsert: true, new: true }
+  // One transaction: either the whole curriculum is loaded or nothing is.
+  await database.transaction(async (tx) => {
+    const admin = await tx.query<{ id: string }>(
+      `insert into users (full_name, email, password_hash, role)
+       values ('EduMind Administrator', 'admin@edumind.ai', $1, 'admin')
+       on conflict (email) do update set password_hash = excluded.password_hash, role = 'admin', updated_at = now()
+       returning id`,
+      [passwordHash]
+    );
+    await tx.query(
+      `insert into user_profiles (user_id, onboarding_completed) values ($1, true)
+       on conflict (user_id) do update set onboarding_completed = true`,
+      [admin.rows[0].id]
     );
 
-    const course = await CourseModel.findOneAndUpdate(
-      { subjectId: subject._id, title: `${subjData.title} Mastery Track` },
-      { description: subjData.description, order: 1 },
-      { upsert: true, new: true }
-    );
-
-    const mod = await ModuleModel.findOneAndUpdate(
-      { courseId: course._id, title: 'Core Concepts & Practice' },
-      { subjectId: subject._id, order: 1 },
-      { upsert: true, new: true }
-    );
-
-    let prevTopicId: mongoose.Types.ObjectId | null = null;
-
-    for (let i = 0; i < subjData.topics.length; i++) {
-      const t = subjData.topics[i];
-      const topic = await TopicModel.findOneAndUpdate(
-        { subjectId: subject._id, title: t.title },
-        {
-          courseId: course._id,
-          moduleId: mod._id,
-          order: i + 1,
-          prerequisites: prevTopicId ? [prevTopicId] : [],
-        },
-        { upsert: true, new: true }
+    for (const [courseIndex, course] of SEED_COURSES.entries()) {
+      const meta = COURSE_META[course.slug] ?? { category: 'General', difficultyLevel: 'Beginner' as const };
+      const { rows } = await tx.query<{ id: string }>(
+        `insert into courses (title, slug, description, category, difficulty_level, sort_order)
+         values ($1, $2, $3, $4, $5, $6)
+         on conflict (slug) do update
+            set description = excluded.description, category = excluded.category,
+                difficulty_level = excluded.difficulty_level, sort_order = excluded.sort_order
+         returning id`,
+        [course.title, course.slug, course.description, meta.category, meta.difficultyLevel, courseIndex + 1]
       );
-      prevTopicId = topic._id as mongoose.Types.ObjectId;
+      const courseId = rows[0].id;
 
-      await LessonModel.findOneAndUpdate(
-        { topicId: topic._id, title: `Mastering ${t.title}` },
-        {
-          durationMinutes: 15,
-          introduction: `Welcome to ${t.title} in ${subjData.title}. This lesson breaks down the core mental model and practical usage.`,
+      let previousLessonId: string | null = null;
+      for (const [index, topic] of course.topics.entries()) {
+        const content = {
+          heading: `Mastering ${topic.title}`,
+          introduction: `Welcome to ${topic.title} in ${course.title}. This lesson breaks down the core mental model and practical usage.`,
           objectives: [
-            `Understand how ${t.title} works under the hood`,
-            `Apply ${t.title} cleanly in real-world code`,
-            `Avoid common pitfalls tested in technical assessments`,
+            `Understand how ${topic.title} works under the hood`,
+            `Apply ${topic.title} cleanly in real-world code`,
+            'Avoid common pitfalls tested in technical assessments',
           ],
-          simpleExplanation: `${t.title} gives you a predictable structure for writing clean, maintainable ${subjData.title} solutions.`,
-          detailedExplanation: `When working with ${t.title}, always trace how state is initialized, transformed, and returned. Practicing small, isolated examples builds long-term retention.`,
-          realWorldExample: `Used daily in production web applications to organize business logic, validate user inputs, and keep modules easy to test.`,
+          simpleExplanation: `${topic.title} gives you a predictable structure for writing clean, maintainable ${course.title} solutions.`,
+          detailedExplanation: `When working with ${topic.title}, always trace how state is initialized, transformed, and returned. Practicing small, isolated examples builds long-term retention.`,
+          realWorldExample: 'Used daily in production web applications to organize business logic, validate user inputs, and keep modules easy to test.',
           codeExample: {
-            language: subjData.slug === 'python' ? 'python' : 'typescript',
-            code: t.code,
-            caption: `Practical ${t.title} example`,
+            language: course.slug === 'python' ? 'python' : 'typescript',
+            code: topic.code,
+            caption: `Practical ${topic.title} example`,
           },
-          importantPoints: [
-            `Verify edge cases before finalizing logic in ${t.title}.`,
-            'Prefer explicit, readable code over clever shortcuts.',
-          ],
-          summary: `${t.title} is an essential building block in ${subjData.title}.`,
-        },
-        { upsert: true }
-      );
+          importantPoints: [`Verify edge cases before finalizing logic in ${topic.title}.`, 'Prefer explicit, readable code over clever shortcuts.'],
+          summary: `${topic.title} is an essential building block in ${course.title}.`,
+          practiceQuestions: [],
+        };
 
-      await QuestionModel.findOneAndUpdate(
-        { topicId: topic._id, prompt: t.qPrompt },
-        {
-          subjectId: subject._id,
-          type: 'mcq',
-          options: t.options,
-          correctAnswer: t.correct,
-          explanation: t.explanation,
-          difficulty: i === 0 ? 'Beginner' : i < 3 ? 'Intermediate' : 'Advanced',
-          skillTested: t.title,
-          mistakeCategoryOnWrong: 'Conceptual misunderstanding',
-        },
-        { upsert: true }
-      );
+        const lesson = await tx.query<{ id: string }>(
+          `insert into lessons (course_id, title, content, lesson_order, duration_minutes)
+           values ($1, $2, $3::jsonb, $4, 15)
+           on conflict (course_id, lower(title)) do update set content = excluded.content
+           returning id`,
+          [courseId, topic.title, JSON.stringify(content), index + 1]
+        );
+        const lessonId = lesson.rows[0].id;
+
+        if (previousLessonId) {
+          await tx.query('insert into lesson_prerequisites (lesson_id, prerequisite_id) values ($1, $2) on conflict do nothing', [lessonId, previousLessonId]);
+        }
+        previousLessonId = lessonId;
+
+        const difficulty = index === 0 ? 'Beginner' : index < 3 ? 'Intermediate' : 'Advanced';
+        await tx.query(
+          `insert into questions (course_id, lesson_id, type, prompt, options, correct_answer, explanation, difficulty, skill_tested, mistake_category)
+           values ($1, $2, 'mcq', $3, $4::jsonb, $5, $6, $7, $8, 'Conceptual misunderstanding')
+           on conflict (lesson_id, md5(prompt)) do update
+              set options = excluded.options, correct_answer = excluded.correct_answer, explanation = excluded.explanation,
+                  difficulty = excluded.difficulty, skill_tested = excluded.skill_tested`,
+          [courseId, lessonId, topic.qPrompt, JSON.stringify(topic.options), topic.correct, topic.explanation, difficulty, topic.title]
+        );
+      }
     }
-  }
-
+  });
 }
 
-// `npm run seed`
+// `npm run db:seed`  (set ADMIN_PASSWORD; without it the well-known demo password is used)
 async function runSeed() {
-  await connectDatabase();
+  const database = await getDatabase();
+  await runMigrations(database);
 
-  // For anything public, set ADMIN_PASSWORD so the well-known default below is never used.
   const adminPassword = process.env.ADMIN_PASSWORD || 'Admin@123';
-  if (!process.env.ADMIN_PASSWORD && !/127\.0\.0\.1|localhost/.test(process.env.MONGODB_URI || 'localhost')) {
+  if (!process.env.ADMIN_PASSWORD && process.env.DATABASE_URL && !/localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL)) {
     console.warn('[EduMind Seed] WARNING: seeding a remote database with the default admin password. Set ADMIN_PASSWORD.');
   }
+  await seedDatabase(adminPassword, database);
 
-  await seedDatabase(adminPassword);
-
+  const counts = await queryOne<{ courses: number; lessons: number; questions: number }>(
+    'select (select count(*)::int from courses) as courses, (select count(*)::int from lessons) as lessons, (select count(*)::int from questions) as questions'
+  );
+  console.log(`[EduMind Seed] Done: ${counts?.courses} courses, ${counts?.lessons} lessons, ${counts?.questions} questions.`);
   console.log(
     process.env.ADMIN_PASSWORD
-      ? '[EduMind Seed] Seed completed successfully. Admin login: admin@edumind.ai (password from ADMIN_PASSWORD)'
-      : '[EduMind Seed] Seed completed successfully. Admin login: admin@edumind.ai / Admin@123'
+      ? '[EduMind Seed] Admin login: admin@edumind.ai (password from ADMIN_PASSWORD)'
+      : '[EduMind Seed] Admin login: admin@edumind.ai / Admin@123'
   );
-  await mongoose.disconnect();
+
+  if (process.argv.includes('--demo')) {
+    const { seedDemoLearner } = await import('./demo');
+    const demo = await seedDemoLearner();
+    console.log(`[EduMind Seed] Demo learner ready: ${demo.email} / ${demo.password}`);
+  }
 }
 
-// Only run when executed directly (`tsx src/seed/seed.ts`), not when imported by the API.
+// Only run when executed directly (`tsx src/seed/seed.ts`), not when imported by the API or tests.
 if (require.main === module) {
-  runSeed().catch((err) => {
-    console.error('[EduMind Seed] Failed:', err);
-    process.exit(1);
-  });
+  runSeed()
+    .then(() => closeDatabase())
+    .catch((err) => {
+      console.error('[EduMind Seed] Failed:', err);
+      process.exit(1);
+    });
 }

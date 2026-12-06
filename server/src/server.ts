@@ -1,9 +1,9 @@
 import app from './app';
-import { connectDatabase } from './config/db';
 import { env } from './config/env';
+import { prepareDatabase } from './db/bootstrap';
 
 async function bootstrap() {
-  await connectDatabase();
+  await prepareDatabase();
   app.listen(env.port, () => {
     console.log(`[EduMind API] Server listening on http://localhost:${env.port}`);
   });

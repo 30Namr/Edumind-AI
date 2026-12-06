@@ -29,11 +29,21 @@ export const learningService = {
       quizHistory: { id: string; score: number; accuracy: number; createdAt: string }[];
     }>(`/topics/${topicId}`);
   },
+  enrollInCourse(courseId: string) {
+    return apiRequest<unknown>(`/courses/${courseId}/enroll`, { method: 'POST' });
+  },
+  leaveCourse(courseId: string) {
+    return apiRequest<{ dropped: boolean }>(`/courses/${courseId}/enroll`, { method: 'DELETE' });
+  },
   getLessonById(lessonId: string) {
     return apiRequest<LessonData>(`/lessons/${lessonId}`);
   },
   completeLesson(lessonId: string, timeSpentMinutes: number) {
-    return apiRequest<{ completed: boolean; masteryScore: number }>(`/lessons/${lessonId}/complete`, {
+    return apiRequest<{
+      completed: boolean;
+      masteryScore: number;
+      courseProgress?: { completedLessons: number; totalLessons: number; progressPercentage: number };
+    }>(`/lessons/${lessonId}/complete`, {
       method: 'POST',
       body: { timeSpentMinutes },
     });

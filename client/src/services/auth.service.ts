@@ -48,7 +48,17 @@ export const authService = {
   getConfig() {
     return apiRequest<{ googleClientId: string | null }>('/auth/config');
   },
-  updateProfile(payload: Partial<UserProfile>) {
+  /** Signs out on the server too, so this token (and any other) stops working immediately. */
+  logout() {
+    return apiRequest<{ loggedOut: boolean }>('/auth/logout', { method: 'POST' });
+  },
+  changePassword(payload: { currentPassword: string; newPassword: string }) {
+    return apiRequest<{ token: string; user: UserProfile }>('/auth/password', {
+      method: 'PUT',
+      body: payload,
+    });
+  },
+  updateProfile(payload: Partial<Omit<UserProfile, 'profileImage'>> & { profileImage?: string | null }) {
     return apiRequest<UserProfile>('/auth/profile', {
       method: 'PUT',
       body: payload,

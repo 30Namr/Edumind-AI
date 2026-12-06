@@ -21,6 +21,7 @@ export interface UserProfile {
   fullName: string;
   email: string;
   role: 'student' | 'admin';
+  profileImage?: string;
   educationLevel: string;
   classOrSemester: string;
   preferredSubjects: string[];
@@ -39,6 +40,14 @@ export interface SubjectItem {
   icon: string;
   courseCount: number;
   topicCount: number;
+  // course catalogue + this learner's enrollment (present on /subjects and /courses)
+  category?: string;
+  difficultyLevel?: DifficultyLevel;
+  lessonCount?: number;
+  enrolled?: boolean;
+  enrollmentStatus?: 'active' | 'completed' | 'dropped' | null;
+  completedLessons?: number;
+  progressPercentage?: number;
 }
 
 export interface TopicNode {
@@ -260,7 +269,31 @@ export interface DashboardAnalytics {
     topicsCompleted: number;
     totalTopics: number;
     retentionRate: number;
+    // learning statistics (from enrollments, lessons and quiz results)
+    enrolledCourses?: number;
+    completedCourses?: number;
+    lessonsCompleted?: number;
+    quizzesTaken?: number;
+    averageQuizScore?: number;
   };
+  courses?: {
+    courseId: string;
+    title: string;
+    status: 'active' | 'completed' | 'dropped';
+    completedLessons: number;
+    totalLessons: number;
+    progressPercentage: number;
+  }[];
+  recentActivity?: { type: 'lesson' | 'quiz' | 'ai'; title: string; at: string }[];
+  recommendedLessons?: {
+    lessonId: string;
+    courseId: string;
+    title: string;
+    courseTitle: string;
+    masteryScore: number;
+    status: MasteryStatus;
+    reason: string;
+  }[];
   weeklyActivity: { day: string; minutes: number; quizzes: number; masteryDelta: number }[];
   monthlyActivity: { month: string; hours: number; sessions: number }[];
   subjectPerformance: { subject: string; mastery: number; accuracy: number }[];

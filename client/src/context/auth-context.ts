@@ -14,6 +14,8 @@ export interface AuthContextValue {
   login: (email: string, password: string) => Promise<UserProfile>;
   register: (payload: RegisterPayload) => Promise<UserProfile>;
   googleLogin: (credential: string) => Promise<UserProfile>;
+  /** Adopt a session returned by the API (e.g. after changing the password). */
+  applySession: (session: { token: string; user: UserProfile }) => UserProfile;
   /** `silent` skips the "signed out" notification (used when another flow ends the session). */
   logout: (options?: { silent?: boolean }) => void;
   refreshUser: () => Promise<void>;

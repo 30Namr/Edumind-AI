@@ -11,6 +11,10 @@
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client run dev",
     "seed": "npm --prefix server run seed",
-    "build": "npm --prefix client run build && npm --prefix server run build"
+    "db:migrate": "npm --prefix server run db:migrate",
+    "db:seed": "npm --prefix server run db:seed",
+    "db:seed:demo": "npm --prefix server run db:seed:demo",
+    "test": "npm --prefix server test",
+    "build":"npm --prefix client run build && npm --prefix server run build"
   }
 }

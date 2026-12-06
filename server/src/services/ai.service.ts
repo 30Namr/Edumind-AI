@@ -1,23 +1,31 @@
 import { env } from '../config/env';
 import { fallbackEngineService } from './fallbackEngine.service';
 
+// A slow or broken AI provider must never hang a request (serverless functions have a hard time limit).
+const AI_TIMEOUT_MS = 20_000;
+
 async function callGemini(prompt: string): Promise<string | null> {
   if (!env.geminiApiKey) return null;
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${env.geminiApiKey}`;
-    const res = await fetch(url, {
+    // The key travels in a header, not in the URL, so it can't end up in any URL log.
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.geminiApiKey },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
       }),
+      signal: AbortSignal.timeout(AI_TIMEOUT_MS),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.warn(`[EduMind AI] Gemini returned HTTP ${res.status}; using the built-in tutor.`);
+      return null;
+    }
     const data = (await res.json()) as {
       candidates?: { content?: { parts?: { text?: string }[] } }[];
     };
     return data.candidates?.[0]?.content?.parts?.[0]?.text || null;
-  } catch {
+  } catch (err) {
+    console.warn(`[EduMind AI] Gemini request failed (${err instanceof Error ? err.name : 'error'}); using the built-in tutor.`);
     return null;
   }
 }
@@ -42,13 +50,18 @@ async function callOpenAI(prompt: string): Promise<string | null> {
           { role: 'user', content: prompt },
         ],
       }),
+      signal: AbortSignal.timeout(AI_TIMEOUT_MS),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.warn(`[EduMind AI] OpenAI returned HTTP ${res.status}; using the built-in tutor.`);
+      return null;
+    }
     const data = (await res.json()) as {
       choices?: { message?: { content?: string } }[];
     };
     return data.choices?.[0]?.message?.content || null;
-  } catch {
+  } catch (err) {
+    console.warn(`[EduMind AI] OpenAI request failed (${err instanceof Error ? err.name : 'error'}); using the built-in tutor.`);
     return null;
   }
 }

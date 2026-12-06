@@ -1,24 +1,21 @@
-import mongoose, { Document, Schema } from 'mongoose';
+import { query, type Queryable } from '../db';
 
-export interface IAchievement extends Document {
-  userId: mongoose.Types.ObjectId;
+export interface AchievementRow {
   code: string;
   title: string;
   description: string;
   unlockedAt: Date;
 }
 
-const AchievementSchema = new Schema<IAchievement>(
-  {
-    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    code: { type: String, required: true },
-    title: { type: String, required: true },
-    description: { type: String, required: true },
-    unlockedAt: { type: Date, default: Date.now },
+export const achievementModel = {
+  /** Unlocks a badge once; asking again is harmless. */
+  async unlock(userId: string, code: string, title: string, description: string, db?: Queryable): Promise<void> {
+    await (db ?? { query }).query(
+      'insert into achievements (user_id, code, title, description) values ($1, $2, $3, $4) on conflict (user_id, code) do nothing',
+      [userId, code, title, description]
+    );
   },
-  { timestamps: true }
-);
 
-AchievementSchema.index({ userId: 1, code: 1 }, { unique: true });
-
-export const AchievementModel = mongoose.model<IAchievement>('Achievement', AchievementSchema);
+  listForUser: async (userId: string) =>
+    (await query<AchievementRow>('select code, title, description, unlocked_at from achievements where user_id = $1', [userId])).rows,
+};

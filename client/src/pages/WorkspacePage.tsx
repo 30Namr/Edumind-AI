@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, CheckCircle2, Sparkles } from 'lucide-react';
+import { BookOpen, CheckCircle2, GraduationCap, Sparkles } from 'lucide-react';
 import type { LessonData, SubjectItem, TopicNode } from '@/types';
 import { learningService } from '@/services/learning.service';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -18,13 +18,25 @@ export function WorkspacePage() {
   const [explainConcept, setExplainConcept] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [completing, setCompleting] = useState(false);
+  const [enrolling, setEnrolling] = useState(false);
+  // The dashboard can ask to open one lesson ("Recommended Lessons"); read it once.
+  const [openHint] = useState<{ courseId?: string; lessonId?: string } | null>(() => {
+    try {
+      const raw = sessionStorage.getItem('edumind:openLesson');
+      sessionStorage.removeItem('edumind:openLesson');
+      return raw ? (JSON.parse(raw) as { courseId?: string; lessonId?: string }) : null;
+    } catch {
+      return null;
+    }
+  });
 
   useEffect(() => {
     learningService
       .getSubjects()
       .then((list) => {
         setSubjects(list);
-        if (list.length > 0) setSelectedSubjectId(list[0].id);
+        const wanted = openHint?.courseId ? list.find((s) => s.id === openHint.courseId) : undefined;
+        if (list.length > 0) setSelectedSubjectId((wanted ?? list[0]).id);
       })
       .finally(() => setLoading(false));
   }, []);
@@ -35,7 +47,10 @@ export function WorkspacePage() {
       const flatTopics: TopicNode[] = [];
       detail.courses.forEach((c) => c.modules.forEach((m) => flatTopics.push(...m.topics)));
       setTopics(flatTopics);
-      if (flatTopics.length > 0) setSelectedTopicId(flatTopics[0].id);
+      if (flatTopics.length > 0) {
+        const wanted = openHint?.lessonId ? flatTopics.find((t) => t.id === openHint.lessonId && t.isUnlocked) : undefined;
+        setSelectedTopicId((wanted ?? flatTopics[0]).id);
+      }
       else {
         setSelectedTopicId('');
         setLessons([]);
@@ -53,6 +68,28 @@ export function WorkspacePage() {
     });
   }, [selectedTopicId]);
 
+  const refreshSubjects = async () => {
+    try {
+      setSubjects(await learningService.getSubjects());
+    } catch {
+      /* the lesson list still works; progress numbers refresh on the next visit */
+    }
+  };
+
+  const selectedSubject = subjects.find((s) => s.id === selectedSubjectId);
+
+  const handleToggleEnrollment = async () => {
+    if (!selectedSubject) return;
+    setEnrolling(true);
+    try {
+      if (selectedSubject.enrolled) await learningService.leaveCourse(selectedSubject.id);
+      else await learningService.enrollInCourse(selectedSubject.id);
+      await refreshSubjects();
+    } finally {
+      setEnrolling(false);
+    }
+  };
+
   const handleCompleteLesson = async () => {
     if (!activeLesson) return;
     setCompleting(true);
@@ -62,6 +99,7 @@ export function WorkspacePage() {
       setLessons((prev) =>
         prev.map((l) => (l.id === activeLesson.id ? { ...l, completed: true } : l))
       );
+      await refreshSubjects(); // course progress bar + enrollment status
     } finally {
       setCompleting(false);
     }
@@ -73,7 +111,7 @@ export function WorkspacePage() {
     <div>
       <PageHeader
         title="Personalized Learning Workspace"
-        subtitle="Structured as Subject → Course → Module → Topic → Lesson → Assessment with adaptive explanations."
+        subtitle="Structured as Course → Lesson → Assessment with adaptive explanations."
       />
 
       <div className="flex flex-wrap gap-2 mb-5">
@@ -92,6 +130,47 @@ export function WorkspacePage() {
           </button>
         ))}
       </div>
+
+      {selectedSubject && (
+        <div className="saas-card p-4 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <GraduationCap className="w-4 h-4 text-teal-600 shrink-0" />
+              <span className="truncate">{selectedSubject.title}</span>
+              {selectedSubject.difficultyLevel && (
+                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                  {selectedSubject.difficultyLevel}
+                </span>
+              )}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-500 truncate">
+              {selectedSubject.category ? `${selectedSubject.category} • ` : ''}
+              {selectedSubject.lessonCount ?? selectedSubject.topicCount} lessons
+              {selectedSubject.enrolled ? ` • ${selectedSubject.completedLessons ?? 0} completed` : ''}
+            </p>
+            {selectedSubject.enrolled && (
+              <div className="mt-2 w-full sm:w-72 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-teal-600 rounded-full transition-all duration-300"
+                  style={{ width: `${selectedSubject.progressPercentage ?? 0}%` }}
+                />
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleToggleEnrollment}
+            disabled={enrolling}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold shrink-0 disabled:opacity-60 transition-colors ${
+              selectedSubject.enrolled
+                ? 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50'
+                : 'bg-teal-600 hover:bg-teal-700 text-white'
+            }`}
+          >
+            {enrolling ? 'Please wait…' : selectedSubject.enrolled ? 'Leave course' : 'Enroll in course'}
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-4 saas-card p-4 space-y-2 h-fit">

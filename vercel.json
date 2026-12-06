@@ -5,7 +5,7 @@
   "outputDirectory": "client/dist",
   "functions": {
     "api/index.js": {
-      "includeFiles": "server/dist/**",
+      "includeFiles": "{server/dist/**,database/migrations/**}",
       "maxDuration": 30
     }
   },

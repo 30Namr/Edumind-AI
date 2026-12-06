@@ -88,6 +88,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     startSession(await authService.googleLogin(credential));
 
   const logout = (options?: { silent?: boolean }) => {
+    // Revoke the session on the server first (the request captures the token before it is removed).
+    // If the network is down the browser still signs out; the token simply expires on its own.
+    authService.logout().catch(() => undefined);
     clearSession();
     setSessionEndedBy('logout');
     if (!options?.silent) toast.info('Signed out', 'You have been signed out safely.');
@@ -105,6 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         login,
         register,
         googleLogin,
+        applySession: startSession,
         logout,
         refreshUser,
         updateUserLocal,
