@@ -1,28 +1,37 @@
 import { queryOne } from '../db';
-import { seedDatabase } from './seed';
+import { ensureAdmin, seedDatabase } from './seed';
 
 let pending: Promise<void> | undefined;
 
 /**
  * First-run convenience for serverless hosting (e.g. Vercel), where there is no shell to run `npm run db:seed`.
- * If ADMIN_PASSWORD is set and the database has no courses yet, the sample curriculum and the admin
- * account are loaded once.
- *  - Does nothing unless ADMIN_PASSWORD is set (8+ chars), so the public default password is never used.
- *  - Does nothing when courses already exist, so it never overwrites or resets anything.
+ *  - Empty database (no courses): the sample curriculum is loaded. If ADMIN_PASSWORD is set (8+ chars) the
+ *    admin account is created with it as well.
+ *  - Database that already has courses: nothing is overwritten or reset. If ADMIN_PASSWORD is set and there
+ *    is no admin account yet, only that account is created (an existing admin / password is never changed).
+ *  - The public default admin password is never used here.
  *  - Runs at most once per warm instance and never throws (a failure just logs and retries later).
  */
 export function seedIfEmpty(): Promise<void> {
   pending =
     pending ||
     (async () => {
-      const adminPassword = process.env.ADMIN_PASSWORD;
-      if (!adminPassword || adminPassword.length < 8) return;
+      const configured = process.env.ADMIN_PASSWORD;
+      const adminPassword = configured && configured.length >= 8 ? configured : undefined;
+      if (configured && !adminPassword) {
+        console.warn('[EduMind Seed] ADMIN_PASSWORD is shorter than 8 characters, so no admin account will be created.');
+      }
       try {
         const existing = await queryOne<{ n: number }>('select count(*)::int as n from courses');
-        if ((existing?.n ?? 0) > 0) return;
-        console.log('[EduMind Seed] Empty database detected - loading the curriculum and admin account...');
-        await seedDatabase(adminPassword);
-        console.log('[EduMind Seed] First-run seeding finished.');
+        if ((existing?.n ?? 0) === 0) {
+          console.log(
+            `[EduMind Seed] Empty database detected - loading the curriculum${adminPassword ? ' and the admin account' : ' (no ADMIN_PASSWORD set, so no admin account)'}...`
+          );
+          await seedDatabase(adminPassword);
+          console.log('[EduMind Seed] First-run seeding finished.');
+        } else if (adminPassword && (await ensureAdmin(adminPassword))) {
+          console.log('[EduMind Seed] Admin account created from ADMIN_PASSWORD.');
+        }
       } catch (err) {
         console.error('[EduMind Seed] Automatic seeding failed (will retry on a later request):', err);
         pending = undefined;

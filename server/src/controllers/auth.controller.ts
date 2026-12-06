@@ -12,7 +12,7 @@ import { asyncHandler } from '../utils/asyncHandler';
 import { formatAccount } from '../utils/formatAccount';
 import { signToken } from '../utils/jwt';
 import { comparePassword, DUMMY_PASSWORD_HASH, hashPassword } from '../utils/password';
-import { normalizeEmail, validateEmail, validateFullName, validatePassword } from '../utils/validators';
+import { ADMIN_EMAIL, normalizeEmail, validateEmail, validateFullName, validatePassword } from '../utils/validators';
 
 const sha256 = (value: string) => crypto.createHash('sha256').update(value).digest('hex');
 const EXPLANATION_STYLES = ['simple_english', 'beginner', 'real_world', 'step_by_step', 'hindi', 'hinglish'];
@@ -39,7 +39,7 @@ export const register = asyncHandler(async (req, res: Response) => {
   if (validationError) throw new ApiError(400, validationError);
 
   const normalizedEmail = normalizeEmail(email);
-  if (await userModel.findCredentialsByEmail(normalizedEmail)) {
+  if (normalizedEmail === ADMIN_EMAIL || (await userModel.findCredentialsByEmail(normalizedEmail))) {
     throw new ApiError(409, 'An account with this email already exists.');
   }
 

@@ -5,7 +5,9 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import jwt from 'jsonwebtoken';
 import type { Server } from 'node:http';
 
@@ -751,6 +753,38 @@ describe('database connection strings', () => {
     assert.equal(cleanConnectionString(`${base}?sslmode=require`), base);
     assert.equal(cleanConnectionString(`${base}?application_name=edumind&sslmode=require`), `${base}?application_name=edumind`);
     assert.equal(cleanConnectionString(base), base);
+  });
+});
+
+describe('first-run seeding on an empty database', () => {
+  const probePath = path.resolve(__dirname, 'seedProbe.ts');
+  const run = (dir: string, adminPassword?: string) => {
+    const childEnv: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'test', JWT_SECRET, DATABASE_URL: `pglite://${dir.replace(/\\/g, '/')}/db` };
+    delete childEnv.ADMIN_PASSWORD;
+    if (adminPassword) childEnv.ADMIN_PASSWORD = adminPassword;
+    const out = execFileSync(process.execPath, ['--import', 'tsx', probePath], { env: childEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    return JSON.parse(out.split('\n').find((l) => l.startsWith('RESULT '))!.slice(7)) as { courses: number; lessons: number; admins: number; adminRegisterStatus: number };
+  };
+
+  it('loads the courses even without ADMIN_PASSWORD, adds the admin only when it is set, and reserves the admin address', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'edumind-seed-'));
+    try {
+      const first = run(dir); // brand-new database, no ADMIN_PASSWORD
+      assert.equal(first.courses, 6, 'learners get the sample courses straight away');
+      assert.equal(first.lessons, 11);
+      assert.equal(first.admins, 0, 'no admin account (and no default password) was created');
+      assert.equal(first.adminRegisterStatus, 409, 'nobody can register the reserved admin address');
+
+      const second = run(dir, 'Later#Admin2026'); // same database, the owner has now set ADMIN_PASSWORD
+      assert.equal(second.courses, 6, 'the curriculum is not loaded twice');
+      assert.equal(second.admins, 1, 'the admin account is created');
+
+      const third = run(dir, 'Another#Admin2027'); // setting a different password later must not take over the admin
+      assert.equal(third.admins, 1);
+      assert.equal(third.courses, 6);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

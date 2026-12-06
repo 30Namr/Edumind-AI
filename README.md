@@ -110,8 +110,9 @@ Design tokens: `client/tailwind.config.ts` (`brand`, `ink`, `mist`, `mint` palet
 ## Deploying
 
 See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**. In short: create a Supabase project, copy its pooler connection
-string, add `DATABASE_URL`, `JWT_SECRET` and `ADMIN_PASSWORD` as (sensitive) Vercel environment variables, and
-deploy. The API creates the tables and loads the sample data on first start.
+string (or add the database from Vercel's Storage tab), set `JWT_SECRET` (and optionally `ADMIN_PASSWORD`) as
+sensitive Vercel environment variables, and deploy. The API creates the tables and loads the sample courses on
+first start.
 
 ## Troubleshooting
 

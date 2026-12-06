@@ -111,9 +111,11 @@ npm run db:seed:demo                                 # additionally creates demo
 * The seed is safe to repeat: it updates the curriculum and never duplicates it.
 * Admin sign-in: `admin@edumind.ai` + the password you chose. Without `ADMIN_PASSWORD` the seed
   falls back to a well-known development password — never do that on a public database.
-* **Automatic seeding:** when `ADMIN_PASSWORD` is set and the `courses` table is **empty**, the API
-  seeds it by itself on first start. This is what makes the Vercel setup a one-step affair. It never
-  runs on a database that already has courses.
+* **Automatic seeding:** when the `courses` table is **empty**, the API loads the sample curriculum by
+  itself on first start (this makes the Vercel setup a one-step affair), and also creates the admin account
+  if `ADMIN_PASSWORD` is set. On a database that already has courses nothing is overwritten; if
+  `ADMIN_PASSWORD` is set later and there is no admin yet, only the admin account is added (an existing
+  admin or password is never changed). `admin@edumind.ai` is reserved, so it cannot be registered as a learner.
 * The demo learner (`demo.ts`, `demo@edumind.ai`) is for demos only; skip it on a production
   database. Its password comes from `DEMO_PASSWORD` (default `Demo@12345`, which is public).
 

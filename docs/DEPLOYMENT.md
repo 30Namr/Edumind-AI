@@ -42,7 +42,7 @@ below (you still add `JWT_SECRET` and `ADMIN_PASSWORD` yourself).
    | --- | --- | --- |
    | `DATABASE_URL` | the Supabase pooler connection string (not needed if the Vercel Storage integration added `POSTGRES_URL`) | **yes**, one of the two |
    | `JWT_SECRET` | 48+ random characters — `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` | **yes** (the API refuses to start without a strong one) |
-   | `ADMIN_PASSWORD` | 8+ characters of your choice — becomes the password of `admin@edumind.ai` | recommended for the first deploy |
+   | `ADMIN_PASSWORD` | 8+ characters of your choice — becomes the password of `admin@edumind.ai` | optional (the sample courses load without it; set it when you want the admin account — it is created only if none exists) |
    | `GEMINI_API_KEY` or `OPENAI_API_KEY` | key for the AI study assistant | optional (without one the built-in tutor answers) |
    | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | mail server for password-reset emails | optional (without it no reset email is sent in production) |
    | `GOOGLE_CLIENT_ID` | enables "Continue with Google" | optional |
@@ -50,8 +50,8 @@ below (you still add `JWT_SECRET` and `ADMIN_PASSWORD` yourself).
    | `DATABASE_POOL_MAX` | e.g. `1` – `3` | optional (default 5) |
 
 3. **Deploy.** The first request to the API connects to the database, creates the tables and — because
-   `ADMIN_PASSWORD` is set and the `courses` table is empty — loads the sample curriculum and the admin
-   account. It never touches a database that already has courses. Redeploy after changing variables.
+   the `courses` table is empty — loads the sample curriculum, and the admin account too when `ADMIN_PASSWORD`
+   is set. It never overwrites a database that already has courses. Redeploy after changing variables.
 4. **Verify** (replace the domain):
 
    ```powershell
@@ -69,7 +69,7 @@ below (you still add `JWT_SECRET` and `ADMIN_PASSWORD` yourself).
 | The site says "The service is temporarily unavailable" | The API could not reach the database. Check `DATABASE_URL` (password, port `6543`, no spaces) and the Vercel function logs (**Deployments → Functions / Logs**: `[EduMind API] Database is not ready: …`) |
 | `/api/health` → 503 `database: down` | Same as above; Supabase project paused (free projects pause after inactivity — resume it in the dashboard) |
 | 500 on every API call right after deploy | `JWT_SECRET` missing or shorter than 32 characters |
-| No courses after deploy | `ADMIN_PASSWORD` was not set when the database was empty. Set it and redeploy **only if the `courses` table is still empty**, or run `npm run db:seed` locally against the same `DATABASE_URL` |
+| No courses after deploy | The first request could not seed (see the function logs for `[EduMind Seed]`). Redeploy, or run `npm run db:seed` locally against the same `DATABASE_URL` |
 | `password authentication failed` | Wrong database password in the connection string |
 | `too many connections` | Use the **pooler** string (port 6543) and lower `DATABASE_POOL_MAX` |
 | No password-reset email | `SMTP_*` not set (links are deliberately never written to production logs) |

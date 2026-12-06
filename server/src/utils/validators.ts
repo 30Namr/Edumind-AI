@@ -4,7 +4,10 @@ export const PASSWORD_MIN_LENGTH = 8;
 // bcrypt only hashes the first 72 bytes, so longer passwords add no security.
 export const PASSWORD_MAX_LENGTH = 72;
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+// Reserved for the administrator account, so nobody can register it as a normal learner first.
+export const ADMIN_EMAIL = 'admin@edumind.ai';
+
+const EMAIL_PATTERN =/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();

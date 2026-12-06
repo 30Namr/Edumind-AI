@@ -1,6 +1,7 @@
 import { closeDatabase, getDatabase, queryOne, type Database } from '../db';
 import { runMigrations } from '../db/migrate';
 import { hashPassword } from '../utils/password';
+import { ADMIN_EMAIL } from '../utils/validators';
 import { SEED_COURSES } from './seedData';
 
 /** Where each sample course sits in the catalogue. */
@@ -14,27 +15,30 @@ const COURSE_META: Record<string, { category: string; difficultyLevel: 'Beginner
 };
 
 /**
- * Loads the sample curriculum and the admin account. Every write is an upsert, so running it again is
- * safe (it refreshes the content and resets the admin password to `adminPassword`).
+ * Loads the sample curriculum and, when `adminPassword` is given, the admin account. Every write is an
+ * upsert, so running it again is safe (it refreshes the content and resets the admin password to
+ * `adminPassword`). Without a password only the curriculum is loaded and no admin account is touched.
  */
-export async function seedDatabase(adminPassword: string, db?: Database): Promise<void> {
+export async function seedDatabase(adminPassword?: string, db?: Database): Promise<void> {
   const database = db ?? (await getDatabase());
-  const passwordHash = await hashPassword(adminPassword);
+  const passwordHash = adminPassword ? await hashPassword(adminPassword) : undefined;
 
   // One transaction: either the whole curriculum is loaded or nothing is.
   await database.transaction(async (tx) => {
-    const admin = await tx.query<{ id: string }>(
-      `insert into users (full_name, email, password_hash, role)
-       values ('EduMind Administrator', 'admin@edumind.ai', $1, 'admin')
-       on conflict (email) do update set password_hash = excluded.password_hash, role = 'admin', updated_at = now()
-       returning id`,
-      [passwordHash]
-    );
-    await tx.query(
-      `insert into user_profiles (user_id, onboarding_completed) values ($1, true)
-       on conflict (user_id) do update set onboarding_completed = true`,
-      [admin.rows[0].id]
-    );
+    if (passwordHash) {
+      const admin = await tx.query<{ id: string }>(
+        `insert into users (full_name, email, password_hash, role)
+         values ('EduMind Administrator', $2, $1, 'admin')
+         on conflict (email) do update set password_hash = excluded.password_hash, role = 'admin', updated_at = now()
+         returning id`,
+        [passwordHash, ADMIN_EMAIL]
+      );
+      await tx.query(
+        `insert into user_profiles (user_id, onboarding_completed) values ($1, true)
+         on conflict (user_id) do update set onboarding_completed = true`,
+        [admin.rows[0].id]
+      );
+    }
 
     for (const [courseIndex, course] of SEED_COURSES.entries()) {
       const meta = COURSE_META[course.slug] ?? { category: 'General', difficultyLevel: 'Beginner' as const };
@@ -97,6 +101,29 @@ export async function seedDatabase(adminPassword: string, db?: Database): Promis
         );
       }
     }
+  });
+}
+
+/**
+ * Creates the admin account if there is none yet. Never changes an existing account or password,
+ * so it is safe to call on every start while ADMIN_PASSWORD is set.
+ */
+export async function ensureAdmin(adminPassword: string, db?: Database): Promise<boolean> {
+  const database = db ?? (await getDatabase());
+  const hash = await hashPassword(adminPassword);
+  return database.transaction(async (tx) => {
+    const existing = await tx.query("select 1 from users where role = 'admin' limit 1");
+    if (existing.rowCount > 0) return false;
+    const created = await tx.query<{ id: string }>(
+      `insert into users (full_name, email, password_hash, role)
+       values ('EduMind Administrator', $2, $1, 'admin')
+       on conflict (email) do nothing
+       returning id`,
+      [hash, ADMIN_EMAIL]
+    );
+    if (created.rowCount === 0) return false; // the address is taken by a normal account: leave it alone
+    await tx.query('insert into user_profiles (user_id, onboarding_completed) values ($1, true) on conflict (user_id) do nothing', [created.rows[0].id]);
+    return true;
   });
 }
 
