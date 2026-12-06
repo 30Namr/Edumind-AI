@@ -742,6 +742,18 @@ describe('14. API error handling', () => {
   });
 });
 
+describe('database connection strings', () => {
+  it('drops URL options that would override our TLS setting (Vercel / Supabase integration URLs)', async () => {
+    const { cleanConnectionString } = await import('../db');
+    const base = 'postgres://postgres.abc:fake-pass@aws-0-eu-west-1.pooler.supabase.com:6543/postgres';
+    assert.equal(cleanConnectionString(`${base}?sslmode=require&supa=base-pooler.x`), base);
+    assert.equal(cleanConnectionString(`${base}?supa=base-pooler.x&sslmode=require`), base);
+    assert.equal(cleanConnectionString(`${base}?sslmode=require`), base);
+    assert.equal(cleanConnectionString(`${base}?application_name=edumind&sslmode=require`), `${base}?application_name=edumind`);
+    assert.equal(cleanConnectionString(base), base);
+  });
+});
+
 describe('demo learner seed', () => {
   it('creates a believable demo account through the real services', async () => {
     const { seedDemoLearner } = await import('../seed/demo');

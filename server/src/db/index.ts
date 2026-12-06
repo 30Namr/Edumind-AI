@@ -62,9 +62,24 @@ function wrapPgClient(client: Pick<PoolClient, 'query'>): Queryable {
   };
 }
 
-function createPgDatabase(connectionString: string): Database {
-  const isLocal = /@(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/.test(connectionString);
+/**
+ * Removes URL options that would override the TLS setting chosen below. node-postgres lets `sslmode=require`
+ * in the URL win over the `ssl` option and then rejects the certificates of managed providers; Supabase's
+ * pooler URLs (as added by the Vercel integration) also carry a `supa=` option the driver does not need.
+ */
+export function cleanConnectionString(url: string): string {
+  const cleaned = url
+    .replace(/([?&])(sslmode|sslcert|sslkey|sslrootcert|supa)=[^&]*/gi, '$1')
+    .replace(/\?&/, '?')
+    .replace(/&&+/g, '&')
+    .replace(/[?&]$/, '');
+  return cleaned;
+}
+
+function createPgDatabase(rawConnectionString: string): Database {
+  const isLocal = /@(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/.test(rawConnectionString);
   const useSsl = env.databaseSsl === 'true' || (env.databaseSsl === 'auto' && !isLocal);
+  const connectionString = cleanConnectionString(rawConnectionString);
   const pool = new Pool({
     connectionString,
     max: env.databasePoolMax,

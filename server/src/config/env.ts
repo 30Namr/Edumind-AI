@@ -30,7 +30,8 @@ export const env = {
   //   postgresql://user:password@host:5432/postgres
   // Leave empty in development to use a zero-install embedded PostgreSQL stored in ./.data
   // (set it to `pglite://memory` for a throw-away in-memory database, e.g. in tests).
-  databaseUrl: process.env.DATABASE_URL || '',
+  // POSTGRES_URL is what Vercel's Storage integrations (Supabase, Neon) add automatically.
+  databaseUrl: process.env.DATABASE_URL || process.env.POSTGRES_URL || '',
   databasePoolMax: Number(process.env.DATABASE_POOL_MAX || 5),
   // "true" forces TLS, "false" disables it; by default TLS is used for every non-localhost host.
   databaseSsl: process.env.DATABASE_SSL || 'auto',

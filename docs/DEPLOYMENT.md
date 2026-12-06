@@ -12,7 +12,17 @@ Browser ──► Vercel (static React app  +  /api → api/index.js → Express
 > Vercel's environment variables (and your local, git-ignored `server/.env`). The repository contains
 > only `*.env.example` files with empty placeholders.
 
-## 1. Create the database (Supabase)
+## 1. Create the database
+
+### Easiest: add it from inside Vercel (nothing to copy or paste)
+
+In your Vercel project open **Storage → Create / Connect Database → Supabase** (or **Neon**), accept the
+defaults and connect it to the project for *Production*. Vercel creates the database and adds its connection
+string to the project as `POSTGRES_URL` automatically — the API reads `DATABASE_URL` first and falls back to
+`POSTGRES_URL`, and it removes the `sslmode` / `supa` options those URLs carry. Then continue with step 2
+below (you still add `JWT_SECRET` and `ADMIN_PASSWORD` yourself).
+
+### Or: Supabase directly
 
 1. <https://supabase.com> → **New project** → pick a region near your users and a strong database password.
 2. **Project Settings → Database → Connection string → Transaction pooler** (port `6543`). Copy it and
@@ -30,7 +40,7 @@ Browser ──► Vercel (static React app  +  /api → api/index.js → Express
 
    | Name | Value | Required |
    | --- | --- | --- |
-   | `DATABASE_URL` | the Supabase pooler connection string | **yes** |
+   | `DATABASE_URL` | the Supabase pooler connection string (not needed if the Vercel Storage integration added `POSTGRES_URL`) | **yes**, one of the two |
    | `JWT_SECRET` | 48+ random characters — `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` | **yes** (the API refuses to start without a strong one) |
    | `ADMIN_PASSWORD` | 8+ characters of your choice — becomes the password of `admin@edumind.ai` | recommended for the first deploy |
    | `GEMINI_API_KEY` or `OPENAI_API_KEY` | key for the AI study assistant | optional (without one the built-in tutor answers) |
