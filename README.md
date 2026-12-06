@@ -1,5 +1,9 @@
 # EduMind AI — Adaptive Learning Intelligence Platform
 
+### 🌐 Live demo: **[edumind-ai-liart.vercel.app](https://edumind-ai-liart.vercel.app)**
+
+Hosted on Vercel (React app + serverless API). See [Deploying to Vercel](#deploying-to-vercel) to run your own copy.
+
 Full-stack adaptive learning platform with a React + TypeScript + Vite frontend (`client/`) and a Node.js + Express + MongoDB + Mongoose backend (`server/`) featuring a rule-based Adaptive Learning Engine and AI Tutor/Content Generator with automatic fallback.
 
 ## Quick Start
