@@ -1,0 +1,7 @@
+# Never upload local secrets or tooling to Vercel (env vars are set in the Vercel dashboard instead).
+.env
+.env.*
+!.env.example
+.vercel
+node_modules
+scripts

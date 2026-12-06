@@ -118,6 +118,8 @@ The repo deploys as **one Vercel project**: the React app is served as static fi
    - `JWT_SECRET` — a long random string, 32+ characters (required in production; the server refuses to start without it)
    - Optional: `GOOGLE_CLIENT_ID`, `SMTP_*` (password-reset emails), `GEMINI_API_KEY` / `OPENAI_API_KEY`, `CLIENT_ORIGIN` (only for a custom domain)
 3. **Deploy:** `npx vercel deploy --prod` (or import the GitHub repo in the Vercel dashboard — no build settings are needed, `vercel.json` has them). Redeploy after changing environment variables.
+   **No shell needed:** if `ADMIN_PASSWORD` (8+ characters) is set as an environment variable on Vercel, the API loads the curriculum and creates `admin@edumind.ai` by itself the first time it connects to an **empty** database. It never runs without that variable, never overwrites existing data, and never uses the public default password. So the minimum setup is just `MONGODB_URI`, `JWT_SECRET` and `ADMIN_PASSWORD` in the Vercel dashboard, then a redeploy.
+
    **Shortcut (Windows):** `.\scripts\setup-production.ps1` does steps 2 (the `MONGODB_URI` part), 3 and 4 for you: it asks for your connection string and an admin password in hidden prompts, seeds the database, stores the string in Vercel as a sensitive variable and redeploys. (It targets the Vercel team named at the top of the script — edit `$scope` for your own.)
 
 4. **Seed the database once** from your own machine, choosing your own admin password so the public default is never used:
