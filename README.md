@@ -103,3 +103,23 @@ npm run build
 ## Troubleshooting
 
 - **"An Application Control policy has blocked this file" when starting Vite (Windows):** policies such as Smart App Control can block Rollup's unsigned native binary. `client/package.json` therefore maps `rollup` to the official WebAssembly build (`@rollup/wasm-node`) via `overrides`. Builds work the same, only slightly slower. Remove the override if your machine allows the native binary.
+
+## Deploying to Vercel
+
+The repo deploys as **one Vercel project**: the React app is served as static files and the Express API runs as a serverless function under `/api` (`api/index.js`, configured by `vercel.json`).
+
+1. **Database:** Vercel can't reach `localhost`, so create a cloud MongoDB (e.g. a free MongoDB Atlas cluster), add a database user, allow network access from `0.0.0.0/0` (Vercel's IPs change), and copy the `mongodb+srv://…` connection string.
+2. **Environment variables** (Project → Settings → Environment Variables, mark secrets as *Sensitive*):
+   - `MONGODB_URI` — your Atlas connection string (required)
+   - `JWT_SECRET` — a long random string, 32+ characters (required in production; the server refuses to start without it)
+   - Optional: `GOOGLE_CLIENT_ID`, `SMTP_*` (password-reset emails), `GEMINI_API_KEY` / `OPENAI_API_KEY`, `CLIENT_ORIGIN` (only for a custom domain)
+3. **Deploy:** `npx vercel deploy --prod` (or import the GitHub repo in the Vercel dashboard — no build settings are needed, `vercel.json` has them). Redeploy after changing environment variables.
+4. **Seed the database once** from your own machine, choosing your own admin password so the public default is never used:
+   ```powershell
+   $env:MONGODB_URI = "<your Atlas connection string>"
+   $env:ADMIN_PASSWORD = "<a strong password>"
+   npm run seed
+   ```
+   Sign in at your site as `admin@edumind.ai` with that password.
+
+Notes: without `SMTP_*` set, password-reset emails are not sent in production (and reset links are never written to logs). Rate-limit counters are kept per serverless instance, so they are looser than on a single server.
