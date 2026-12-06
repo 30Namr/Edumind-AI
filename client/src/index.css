@@ -1,0 +1,123 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Design tokens for the authentication experience. Tailwind (ink / mist / mint / brand) mirrors these. */
+:root {
+  --edu-teal-500: #14b8a6;
+  --edu-teal-600: #0d9488;
+  --edu-teal-700: #0f766e;
+  --edu-ink-900: #0b1b3a;
+  --edu-mist-100: #eaf5fa;
+  --edu-radius-card: 28px;
+  --edu-radius-field: 16px;
+  --edu-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  body {
+    @apply bg-slate-50 text-slate-900 font-sans dark:bg-slate-950 dark:text-slate-100;
+  }
+}
+
+.glass-panel {
+  @apply bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/80 dark:border-slate-800;
+}
+
+.saas-card {
+  @apply bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-card transition-all duration-200;
+}
+
+/* ---------- Authentication experience ---------- */
+.auth-page {
+  background:
+    radial-gradient(1100px 600px at 12% 8%, rgba(255, 255, 255, 0.95), transparent 60%),
+    radial-gradient(900px 600px at 95% 95%, rgba(125, 220, 203, 0.28), transparent 60%),
+    linear-gradient(135deg, #f6fbfe 0%, #e9f5fa 55%, #dff1f6 100%);
+}
+
+.auth-glass {
+  background: rgba(255, 255, 255, 0.82);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(18px) saturate(1.2);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+}
+
+.auth-gradient-btn {
+  background-image: linear-gradient(135deg, #1cc0aa 0%, #0d9488 55%, #0b8277 100%);
+}
+
+.auth-field {
+  transition:
+    border-color 0.2s var(--edu-ease),
+    box-shadow 0.2s var(--edu-ease),
+    background-color 0.2s var(--edu-ease);
+}
+.auth-field:focus-within {
+  border-color: var(--edu-teal-500);
+  box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.16);
+}
+.auth-field[data-invalid='true'] {
+  border-color: #f43f5e;
+}
+.auth-field[data-invalid='true']:focus-within {
+  box-shadow: 0 0 0 4px rgba(244, 63, 94, 0.14);
+}
+
+/* Small text links keep their look but get a 44px+ invisible touch area (no layout shift). */
+.touch-target {
+  position: relative;
+}
+.touch-target::after {
+  content: '';
+  position: absolute;
+  inset: -13px -8px;
+}
+
+/* Browsers recolour autofilled inputs; keep them on-brand. */
+.auth-field input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 40px #fff inset;
+  -webkit-text-fill-color: var(--edu-ink-900);
+}
+
+/* Illustration pieces animate independently so the scene feels alive without being busy. */
+.illo-float {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: float 6s ease-in-out infinite;
+}
+.illo-float-slow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: float-slow 7.5s ease-in-out infinite;
+}
+.illo-sway {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: sway 5.5s ease-in-out infinite;
+}
+.illo-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: twinkle 3.2s ease-in-out infinite;
+}
+.illo-glow {
+  animation: pulse-glow 3s ease-in-out infinite;
+}
+
+/* Respect users who ask for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  .illo-float,
+  .illo-float-slow,
+  .illo-sway,
+  .illo-twinkle,
+  .illo-glow,
+  .animate-float,
+  .animate-float-slow,
+  .animate-sway,
+  .animate-twinkle,
+  .animate-pulse-glow,
+  .animate-fade-up {
+    animation: none !important;
+  }
+}

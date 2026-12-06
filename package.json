@@ -1,0 +1,13 @@
+{
+  "name": "edumind-ai",
+  "private": true,
+  "version": "1.0.0",
+  "description": "EduMind AI - Adaptive Learning Intelligence Platform",
+  "scripts": {
+    "install:all": "npm --prefix client install && npm --prefix server install",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "seed": "npm --prefix server run seed",
+    "build": "npm --prefix client run build && npm --prefix server run build"
+  }
+}
