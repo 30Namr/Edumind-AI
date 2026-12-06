@@ -1,6 +1,6 @@
 # EduMind AI — REST API
 
-Base URL: `/api` on the same domain as the website (e.g. `https://edumind-ai-liart.vercel.app/api`,
+Base URL: `/api` on the same domain as the website (e.g. `https://server-eugp.vercel.app/api`,
 `http://localhost:5000/api` for the API server on its own).
 
 * JSON in, JSON out. Every response is `{ "success": true, "data": … }` or

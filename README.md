@@ -1,6 +1,6 @@
 # EduMind AI — Adaptive Learning Intelligence Platform
 
-### 🌐 Live site: **[edumind-ai-liart.vercel.app](https://edumind-ai-liart.vercel.app)**
+### 🌐 Live site: **[server-eugp.vercel.app](https://server-eugp.vercel.app)**
 
 A full-stack adaptive learning platform: a **React + TypeScript + Vite** frontend (`client/`) and a
 **Node.js + Express + TypeScript REST API** (`server/`) backed by **PostgreSQL** (Supabase).
